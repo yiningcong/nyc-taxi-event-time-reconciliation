@@ -51,11 +51,11 @@ setup:
 	$(POETRY) config virtualenvs.in-project true
 	$(POETRY) env use $(PYTHON_VERSION)
 	$(POETRY) lock
-	$(POETRY) install --with dev
+	$(POETRY) install --with dev,kafka
 
 .PHONY: install
 install:
-	$(POETRY) install --with dev
+	$(POETRY) install --with dev,kafka
 
 .PHONY: lock
 lock:

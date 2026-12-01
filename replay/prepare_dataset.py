@@ -89,7 +89,6 @@ def select_experimental_records(
     """Select valid records for the experimental day."""
 
     timestamps = df["tpep_pickup_datetime"]
-    zones = df["PULocationID"]
 
     # Date classification uses original local timestamps.
     missing_timestamp = timestamps.isna()

@@ -36,6 +36,9 @@ data/prepared/**/*.parquet
 data/reference/*.parquet
 data/reference/**/*.parquet
 
+data/replay-plans/*.parquet
+data/replay-metrics/
+
 # Local database and runtime state
 *.duckdb
 *.duckdb.wal
