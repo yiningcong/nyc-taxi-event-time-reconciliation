@@ -1,0 +1,50 @@
+
+services:
+  kafka:
+    image: apache/kafka:4.4.0
+    container_name: taxi-kafka
+    hostname: kafka
+
+    ports:
+      - "9092:9092"
+
+    environment:
+      # Identify this Kafka node
+      KAFKA_NODE_ID: 1
+
+      # Run as both broker and controller
+      KAFKA_PROCESS_ROLES: broker,controller
+
+      # Three listeners:
+      # Controller: internal Kafka coordination
+      # Host: Python producer running on your Mac
+      # Docker: Flink and other Docker services
+      KAFKA_LISTENERS: CONTROLLER://localhost:9091,HOST://0.0.0.0:9092,DOCKER://0.0.0.0:9093
+
+      # Addresses Kafka advertises to clients
+      KAFKA_ADVERTISED_LISTENERS: HOST://127.0.0.1:9092,DOCKER://kafka:9093
+
+      # Map listener names to security protocols
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,HOST:PLAINTEXT,DOCKER:PLAINTEXT
+
+      # KRaft controller configuration
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9091
+
+      # Broker communication
+      KAFKA_INTER_BROKER_LISTENER_NAME: DOCKER
+
+      # Single-broker replication settings
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+      # Reduce startup delay for consumer groups
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+      # Default partition count for newly created topics
+      KAFKA_NUM_PARTITIONS: 1
+
+      # Broker append time on every record by default
+      KAFKA_LOG_MESSAGE_TIMESTAMP_TYPE: LogAppendTime
+
