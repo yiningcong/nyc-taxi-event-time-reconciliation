@@ -48,3 +48,24 @@ services:
       # Broker append time on every record by default
       KAFKA_LOG_MESSAGE_TIMESTAMP_TYPE: LogAppendTime
 
+  postgres:
+    image: postgres:17
+    container_name: taxi-postgres
+    hostname: postgres
+
+    ports:
+      - "5432:5432"
+
+    environment:
+      POSTGRES_USER: taxi
+      POSTGRES_PASSWORD: taxi
+      POSTGRES_DB: taxi
+
+    volumes:
+      # schema.sql runs only when the data volume is empty
+      - postgres-data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+
+volumes:
+  postgres-data:
+

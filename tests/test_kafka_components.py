@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from replay.kafka.config import ReplayConfig
+from replay.kafka.control_event import build_control_event
 from replay.kafka.metrics import DeliveryRecorder
 from replay.kafka.plan import validate_replay_plan_frame
 from replay.kafka.scheduler import ReplayClock
@@ -240,3 +241,15 @@ def test_replay_config_limits_no_wait_mode_to_small_smoke_tests() -> None:
             limit=1001,
             no_wait=True,
         )
+
+
+def test_control_event_is_marked_as_control_and_keeps_its_event_time() -> None:
+    event = build_control_event(1_706_140_800_000)
+
+    assert event["record_type"] == "control"
+    assert event["event_time_ms"] == 1_706_140_800_000
+
+
+def test_control_event_rejects_a_negative_event_time() -> None:
+    with pytest.raises(ValueError, match="negative"):
+        build_control_event(-1)
