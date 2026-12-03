@@ -52,7 +52,8 @@ select = ["E", "F", "I"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "-ra"
+addopts = "-ra -m 'not integration'"
+markers = ["integration: needs Docker, Kafka and the Flink environment"]
 
 [build-system]
 requires = ["poetry-core>=2.0.0"]
