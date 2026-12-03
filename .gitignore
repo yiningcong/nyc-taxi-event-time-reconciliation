@@ -1,6 +1,7 @@
 
 # Python environments
 .venv/
+.venv-*/
 venv/
 
 # Python cache and build
