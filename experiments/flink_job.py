@@ -17,6 +17,10 @@ JOB_SCRIPT = REPO_ROOT / "flink" / "job.py"
 READING_MARKER = "Assigning splits to readers"
 # Flink starts its Python workers shortly after it starts reading.
 WORKER_START_SECONDS = 2.0
+# Timing settings of every run; they are recorded with each run's results.
+WATERMARK_INTERVAL_MS = 10
+BUNDLE_TIME_MS = 10
+BUNDLE_SIZE = 100
 
 
 class FlinkJob:
@@ -60,6 +64,12 @@ class FlinkJob:
             str(self.watermark_bound_ms),
             "--allowed-lateness-ms",
             str(self.allowed_lateness_ms),
+            "--watermark-interval-ms",
+            str(WATERMARK_INTERVAL_MS),
+            "--bundle-time-ms",
+            str(BUNDLE_TIME_MS),
+            "--bundle-size",
+            str(BUNDLE_SIZE),
             "--log-dir",
             str(self.log_dir),
         ]
