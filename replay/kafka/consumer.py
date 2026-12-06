@@ -1,12 +1,30 @@
-"""Reading a topic back from its beginning until the end is reached."""
+"""Reading a topic back from its beginning, and measuring how far it reaches."""
 
 from __future__ import annotations
 
 import logging
 import time
 import uuid
+from typing import Any
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _consumer(bootstrap_servers: str) -> Any:
+    try:
+        from confluent_kafka import Consumer
+    except ImportError as exc:  # pragma: no cover - depends on environment
+        raise RuntimeError(
+            "Kafka support is not installed. Run `poetry install --with kafka`."
+        ) from exc
+    return Consumer(
+        {
+            "bootstrap.servers": bootstrap_servers,
+            "group.id": f"taxi-reader-{uuid.uuid4().hex[:8]}",
+            "enable.auto.commit": False,
+            "enable.partition.eof": True,
+        }
+    )
 
 
 def read_topic_to_end(
@@ -22,26 +40,9 @@ def read_topic_to_end(
     for example because the topic does not exist, reading stops after
     ``idle_timeout_seconds`` without a message and returns what was read.
     """
-    try:
-        from confluent_kafka import (
-            OFFSET_BEGINNING,
-            Consumer,
-            KafkaError,
-            TopicPartition,
-        )
-    except ImportError as exc:  # pragma: no cover - depends on environment
-        raise RuntimeError(
-            "Kafka support is not installed. Run `poetry install --with kafka`."
-        ) from exc
+    from confluent_kafka import OFFSET_BEGINNING, KafkaError, TopicPartition
 
-    consumer = Consumer(
-        {
-            "bootstrap.servers": bootstrap_servers,
-            "group.id": f"taxi-reader-{uuid.uuid4().hex[:8]}",
-            "enable.auto.commit": False,
-            "enable.partition.eof": True,
-        }
-    )
+    consumer = _consumer(bootstrap_servers)
     values: list[bytes] = []
     started = time.monotonic()
     last_message = started
@@ -65,3 +66,19 @@ def read_topic_to_end(
     finally:
         consumer.close()
     return values
+
+
+def topic_size(
+    bootstrap_servers: str, topic: str, *, timeout_seconds: float = 10.0
+) -> int:
+    """Return the number of messages in a one-partition topic; 0 if it is missing."""
+    from confluent_kafka import TopicPartition
+
+    consumer = _consumer(bootstrap_servers)
+    try:
+        low, high = consumer.get_watermark_offsets(
+            TopicPartition(topic, 0), timeout=timeout_seconds
+        )
+    finally:
+        consumer.close()
+    return 0 if low < 0 or high < 0 else high - low
