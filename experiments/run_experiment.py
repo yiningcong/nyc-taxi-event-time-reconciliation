@@ -136,14 +136,13 @@ def replay(
 def wait_until_quiet(
     job: FlinkJob, *, quiet_seconds: float = 5.0, timeout_seconds: float = 180.0
 ) -> None:
-    """Wait until neither output topic has received a message for a while."""
+    """Wait until no output topic has received a message for a while."""
     started = time.monotonic()
     changed_at = started
     seen: tuple[int, ...] | None = None
     while time.monotonic() - started < timeout_seconds:
-        sizes = (
-            topic_size(BOOTSTRAP_SERVERS, job.results_topic),
-            topic_size(BOOTSTRAP_SERVERS, job.late_topic),
+        sizes = tuple(
+            topic_size(BOOTSTRAP_SERVERS, topic) for topic in job.output_topics
         )
         if sizes != seen:
             seen, changed_at = sizes, time.monotonic()
@@ -198,7 +197,7 @@ def run(
         allowed_lateness_ms=spec.allowed_lateness_ms,
         log_dir=run_dir / "flink-log",
     )
-    topics = (input_topic, job.results_topic, job.late_topic)
+    topics = (input_topic, *job.output_topics)
     LOGGER.info("Run %s started", run_id)
     try:
         with connect() as conn:

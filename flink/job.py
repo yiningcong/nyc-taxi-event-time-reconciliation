@@ -1,9 +1,11 @@
 """Flink job: 15-minute event-time pickup counts per taxi zone.
 
 Reads replayed pickup events from a Kafka topic, counts them per zone and
-15-minute event-time window, publishes every window result to a second topic
-and sends events that arrive too late to a third. The job runs until it is
-stopped with Ctrl-C or SIGTERM, or until the maximum run time has passed.
+15-minute event-time window, publishes every window result to a second topic,
+and sends the events that arrive too late to a third. The window's own trigger
+counts the late events Flink still accepts, and every result carries those
+counts. The job runs until it is stopped with Ctrl-C or SIGTERM, or until the
+maximum run time has passed.
 
 Run it with the PyFlink environment created by scripts/setup_flink_env.sh.
 """
@@ -11,6 +13,7 @@ Run it with the PyFlink environment created by scripts/setup_flink_env.sh.
 from __future__ import annotations
 
 import argparse
+import builtins
 import json
 import os
 import signal
@@ -30,7 +33,11 @@ from pyflink.common import (
 )
 from pyflink.common.serialization import SimpleStringSchema
 from pyflink.common.watermark_strategy import TimestampAssigner
-from pyflink.datastream import RuntimeExecutionMode, StreamExecutionEnvironment
+from pyflink.datastream import (
+    KeyedStream,
+    RuntimeExecutionMode,
+    StreamExecutionEnvironment,
+)
 from pyflink.datastream.connectors.base import DeliveryGuarantee
 from pyflink.datastream.connectors.kafka import (
     KafkaOffsetsInitializer,
@@ -40,26 +47,56 @@ from pyflink.datastream.connectors.kafka import (
 )
 from pyflink.datastream.functions import ProcessFunction, ProcessWindowFunction
 from pyflink.datastream.output_tag import OutputTag
-from pyflink.datastream.window import TumblingEventTimeWindows
+from pyflink.datastream.window import EventTimeTrigger, TumblingEventTimeWindows
+from pyflink.java_gateway import get_gateway
 
 WINDOW_MINUTES = 15
 # A control message exists only to advance the watermark and is dropped afterwards.
 CONTROL_ZONE = -1
+TALLY_NAME = "taxi_late_event_tallies"
 
 ZONE, EVENT_TIME_MS, EVENT_ID, DELAY_MS, ARRIVAL_OFFSET_MS, SEQUENCE = range(6)
+# A stream row pairs a zone with its pickup row.
+KEY, PICKUP = range(2)
+
+
+def late_event_tallies() -> dict[str, int]:
+    """The table in which the window's trigger counts the late events it sees.
+
+    Flink hands the trigger and the window function to a worker process as
+    separate objects, so the table is kept on the builtins of that process,
+    where both find the same one. ``caused_by_late_event`` is 1 from the moment
+    a late event makes the trigger fire until the window function has reported
+    it in the result.
+    """
+    return builtins.__dict__.setdefault(
+        TALLY_NAME,
+        {
+            "absorbed_in_open_window": 0,
+            "found_window_published": 0,
+            "caused_by_late_event": 0,
+        },
+    )
+
+
+PICKUP_FIELD_NAMES = (
+    "pickup_location_id",
+    "event_time_ms",
+    "event_id",
+    "artificial_delay_ms",
+    "scheduled_arrival_offset_ms",
+    "replay_sequence",
+)
 
 
 def pickup_row_type() -> TypeInformation:
-    """Build the type of a pickup row as a new object each time."""
+    """Build the type of a pickup row as a new object each time.
+
+    Each type must be a new object: once it has been handed to Flink's Java
+    side it holds references that cannot be serialized to the workers.
+    """
     return Types.ROW_NAMED(
-        field_names=[
-            "pickup_location_id",
-            "event_time_ms",
-            "event_id",
-            "artificial_delay_ms",
-            "scheduled_arrival_offset_ms",
-            "replay_sequence",
-        ],
+        field_names=list(PICKUP_FIELD_NAMES),
         field_types=[
             Types.INT(),
             Types.LONG(),
@@ -71,7 +108,10 @@ def pickup_row_type() -> TypeInformation:
     )
 
 
-PICKUP_TYPE = pickup_row_type()
+def keyed_pickup_row_type() -> TypeInformation:
+    """Build the type of a stream row: the zone, then the pickup row."""
+    return Types.ROW([Types.INT(), pickup_row_type()])
+
 
 RESULT_TYPE: TypeInformation = Types.ROW_NAMED(
     field_names=[
@@ -81,9 +121,15 @@ RESULT_TYPE: TypeInformation = Types.ROW_NAMED(
         "pickup_count",
         "emitted_at_ms",
         "watermark_ms",
+        "late_events_absorbed_total",
+        "late_events_published_total",
+        "caused_by_late_event",
     ],
     field_types=[
         Types.INT(),
+        Types.LONG(),
+        Types.LONG(),
+        Types.LONG(),
         Types.LONG(),
         Types.LONG(),
         Types.LONG(),
@@ -94,47 +140,84 @@ RESULT_TYPE: TypeInformation = Types.ROW_NAMED(
 
 
 class PickupEventTime(TimestampAssigner):
-    """Read the event time out of a pickup row."""
+    """Read the event time out of a stream row."""
 
     def extract_timestamp(self, value: Any, record_timestamp: int) -> int:
-        return value[EVENT_TIME_MS]
+        return value[PICKUP][EVENT_TIME_MS]
 
 
 class ParsePickup(ProcessFunction):
-    """Turn one JSON message into a pickup row.
+    """Turn one JSON message into a row that pairs a zone with a pickup row.
 
-    A control message is emitted with zone -1 so that its event time reaches
-    the watermark logic.
+    The zone leads the row so that Flink's Java side can key the stream by it
+    (see build_job). A control message becomes a row with zone -1 so that its
+    event time reaches the watermark logic; it belongs to no window that ever
+    closes.
     """
 
     def process_element(self, value: str, ctx: Any) -> Iterator[Row]:
         message = json.loads(value)
         is_control = message.get("record_type") == "control"
+        zone = CONTROL_ZONE if is_control else int(message["pickup_location_id"])
         yield Row(
-            CONTROL_ZONE if is_control else int(message["pickup_location_id"]),
-            int(message["event_time_ms"]),
-            str(message["event_id"]),
-            0 if is_control else int(message["artificial_delay_ms"]),
-            0 if is_control else int(message["scheduled_arrival_offset_ms"]),
-            -1 if is_control else int(message["replay_sequence"]),
+            zone,
+            Row(
+                zone,
+                int(message["event_time_ms"]),
+                str(message["event_id"]),
+                0 if is_control else int(message["artificial_delay_ms"]),
+                0 if is_control else int(message["scheduled_arrival_offset_ms"]),
+                -1 if is_control else int(message["replay_sequence"]),
+            ),
         )
 
 
+class CountLateEvents(EventTimeTrigger):
+    """Flink's event-time trigger, which also counts the late events it lets pass.
+
+    Flink calls the trigger of a window for every event it accepts, with the
+    watermark it applies to that event, so this is the one place where a late
+    event is known for certain. An event is late when its timestamp is behind
+    that watermark: it either finds its window still open or already published.
+    """
+
+    def on_element(
+        self, element: Any, timestamp: int, window: Any, ctx: Any
+    ) -> Any:
+        watermark = ctx.get_current_watermark()
+        tallies = late_event_tallies()
+        if timestamp < watermark:
+            if watermark >= window.max_timestamp():
+                tallies["found_window_published"] += 1
+                tallies["caused_by_late_event"] = 1
+            else:
+                tallies["absorbed_in_open_window"] += 1
+        return super().on_element(element, timestamp, window, ctx)
+
+
 class CountPickups(ProcessWindowFunction):
-    """Emit one result each time a zone-window is evaluated."""
+    """Emit one result each time a zone-window is evaluated.
+
+    Each result carries the trigger's counts of late events so far and says
+    whether a late event caused this evaluation.
+    """
 
     def process(self, key: int, context: Any, elements: Any) -> list[Row]:
         window = context.window()
-        return [
-            Row(
-                key,
-                window.start,
-                window.end,
-                sum(1 for _ in elements),
-                context.current_processing_time(),
-                context.current_watermark(),
-            )
-        ]
+        tallies = late_event_tallies()
+        result = Row(
+            key,
+            window.start,
+            window.end,
+            sum(1 for _ in elements),
+            context.current_processing_time(),
+            context.current_watermark(),
+            tallies["absorbed_in_open_window"],
+            tallies["found_window_published"],
+            tallies["caused_by_late_event"],
+        )
+        tallies["caused_by_late_event"] = 0
+        return [result]
 
 
 def result_to_json(row: Sequence[Any]) -> str:
@@ -146,6 +229,9 @@ def result_to_json(row: Sequence[Any]) -> str:
             "pickup_count": row[3],
             "emitted_at_ms": row[4],
             "watermark_ms": row[5],
+            "late_events_absorbed_total": row[6],
+            "late_events_published_total": row[7],
+            "caused_by_late_event": row[8],
         },
         separators=(",", ":"),
     )
@@ -215,25 +301,44 @@ def build_job(args: argparse.Namespace) -> StreamExecutionEnvironment:
     # Java side holds references that cannot be serialized.
     late_tag = OutputTag("late-pickups", pickup_row_type())
 
-    results = (
+    events = (
         env.from_source(source, WatermarkStrategy.no_watermarks(), "replayed-pickups")
-        .process(ParsePickup(), output_type=PICKUP_TYPE)
+        .process(ParsePickup(), output_type=keyed_pickup_row_type())
         .name("parse-pickups")
         .assign_timestamps_and_watermarks(strategy)
-        .filter(lambda row: row[ZONE] != CONTROL_ZONE)
-        .key_by(lambda row: row[ZONE], Types.INT())
-        .window(TumblingEventTimeWindows.of(Time.minutes(WINDOW_MINUTES)))
+    )
+
+    # key_by would add a Python step here. The stream is keyed the way key_by
+    # does it after its own Python step instead: by Flink's Java side, on the
+    # zone that leads each row. Only Java steps remain between the watermark
+    # logic and the windows.
+    keyed = KeyedStream(
+        events._j_data_stream.keyBy(
+            get_gateway().jvm.KeyByKeySelector(),
+            Types.ROW([Types.INT()]).get_java_type_info(),
+        ),
+        pickup_row_type(),
+        events,
+    )
+    results = (
+        keyed.window(TumblingEventTimeWindows.of(Time.minutes(WINDOW_MINUTES)))
+        .trigger(CountLateEvents())
         .allowed_lateness(args.allowed_lateness_ms)
         .side_output_late_data(late_tag)
         .process(CountPickups(), output_type=RESULT_TYPE)
     )
 
-    results.map(result_to_json, output_type=Types.STRING()).sink_to(
+    # Every Python step costs a round trip per batch of events. Both output
+    # steps run in their own thread, so neither can delay the window step.
+    json_results = results.map(result_to_json, output_type=Types.STRING())
+    json_results.start_new_chain().sink_to(
         build_kafka_sink(args.bootstrap_servers, args.results_topic)
     )
-    results.get_side_output(late_tag).map(
-        pickup_to_json, output_type=Types.STRING()
-    ).sink_to(build_kafka_sink(args.bootstrap_servers, args.late_topic))
+    late_results = results.get_side_output(late_tag)
+    json_late = late_results.map(pickup_to_json, output_type=Types.STRING())
+    json_late.start_new_chain().sink_to(
+        build_kafka_sink(args.bootstrap_servers, args.late_topic)
+    )
     return env
 
 

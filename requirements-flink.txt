@@ -1,0 +1,6 @@
+# PyFlink 2.0.x is the newest release with a self-contained Kafka connector
+# (flink-sql-connector-kafka 4.0.1-2.0) and ships wheels for Python 3.8-3.11 only.
+apache-flink==2.0.2
+
+# The unit tests of the Flink job run in this environment too.
+pytest>=8.0

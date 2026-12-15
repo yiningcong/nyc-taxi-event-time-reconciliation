@@ -3,7 +3,12 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
-from reconciliation.loader import parse_late_event, parse_window_result, utc_from_ms
+from reconciliation.loader import (
+    parse_late_event,
+    parse_watermark_late_event,
+    parse_window_result,
+    utc_from_ms,
+)
 
 UTC = timezone.utc
 
@@ -57,6 +62,33 @@ def test_late_event_becomes_a_row_keeping_its_delay_and_sequence() -> None:
         "taxi:10",
         161,
         datetime(2024, 1, 23, 5, 16, tzinfo=UTC),
+        15_000,
+        20_000,
+        4,
+    )
+
+
+def test_behind_watermark_event_keeps_the_watermark_it_arrived_behind() -> None:
+    value = json.dumps(
+        {
+            "pickup_location_id": 161,
+            "event_time_ms": 1_705_986_960_000,
+            "event_id": "taxi:10",
+            "artificial_delay_ms": 15_000,
+            "scheduled_arrival_offset_ms": 20_000,
+            "replay_sequence": 4,
+            "watermark_ms": 1_705_987_829_999,
+        }
+    ).encode("utf-8")
+
+    row = parse_watermark_late_event(value, kafka_offset=9)
+
+    assert row == (
+        9,
+        "taxi:10",
+        161,
+        datetime(2024, 1, 23, 5, 16, tzinfo=UTC),
+        datetime(2024, 1, 23, 5, 30, 29, 999_000, tzinfo=UTC),
         15_000,
         20_000,
         4,

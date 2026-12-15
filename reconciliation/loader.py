@@ -1,4 +1,4 @@
-"""Loading Flink's window results and late events into PostgreSQL."""
+"""Loading what Flink reported about a run into PostgreSQL."""
 
 from __future__ import annotations
 
@@ -27,6 +27,15 @@ INSERT INTO late_events (run_id, kafka_offset, event_id, pickup_location_id,
                          event_time_utc, artificial_delay_ms,
                          scheduled_arrival_offset_ms, replay_sequence)
 VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+ON CONFLICT (run_id, kafka_offset) DO NOTHING
+"""
+
+INSERT_WATERMARK_LATE_EVENT = """
+INSERT INTO watermark_late_events (run_id, kafka_offset, event_id,
+                                   pickup_location_id, event_time_utc,
+                                   watermark_utc, artificial_delay_ms,
+                                   scheduled_arrival_offset_ms, replay_sequence)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT (run_id, kafka_offset) DO NOTHING
 """
 
@@ -86,13 +95,29 @@ def parse_late_event(value: bytes, kafka_offset: int) -> tuple[Any, ...]:
     )
 
 
+def parse_watermark_late_event(value: bytes, kafka_offset: int) -> tuple[Any, ...]:
+    """Turn one behind-the-watermark message into a ``watermark_late_events`` row."""
+    message = json.loads(value)
+    return (
+        kafka_offset,
+        str(message["event_id"]),
+        int(message["pickup_location_id"]),
+        utc_from_ms(int(message["event_time_ms"])),
+        utc_from_ms(int(message["watermark_ms"])),
+        int(message["artificial_delay_ms"]),
+        int(message["scheduled_arrival_offset_ms"]),
+        int(message["replay_sequence"]),
+    )
+
+
 def load_flink_outputs(
     conn: Connection,
     run_id: str,
     results: Sequence[bytes],
     late: Sequence[bytes],
+    watermark_late: Sequence[bytes] = (),
 ) -> dict[str, int]:
-    """Store what Flink emitted for a run and publish the latest count per window.
+    """Store what Flink reported for a run and publish the latest count per window.
 
     The published counts are rebuilt from the complete list of emissions, so
     loading the same output again changes nothing. Counts already corrected by
@@ -105,16 +130,28 @@ def load_flink_outputs(
     late_rows = [
         (run_id, *parse_late_event(value, offset)) for offset, value in enumerate(late)
     ]
+    behind_watermark = [
+        (run_id, *parse_watermark_late_event(value, offset))
+        for offset, value in enumerate(watermark_late)
+    ]
     with conn.transaction(), conn.cursor() as cursor:
         if emissions:
             cursor.executemany(INSERT_EMISSION, emissions)
         if late_rows:
             cursor.executemany(INSERT_LATE_EVENT, late_rows)
+        if behind_watermark:
+            cursor.executemany(INSERT_WATERMARK_LATE_EVENT, behind_watermark)
         cursor.execute(PUBLISH_COUNTS, (run_id,))
     LOGGER.info(
-        "Loaded %d window results and %d late events for run %s",
+        "Loaded %d window results, %d late events and %d events behind the "
+        "watermark for run %s",
         len(emissions),
         len(late_rows),
+        len(behind_watermark),
         run_id,
     )
-    return {"emission_count": len(emissions), "late_event_count": len(late_rows)}
+    return {
+        "emission_count": len(emissions),
+        "late_event_count": len(late_rows),
+        "watermark_late_event_count": len(behind_watermark),
+    }

@@ -11,7 +11,7 @@ from typing import Sequence
 import pytest
 
 from experiments.flink_job import FLINK_PYTHON, FlinkJob
-from replay.kafka.consumer import read_topic_to_end
+from replay.kafka.consumer import read_topic_to_end, topic_size
 from replay.kafka.control_event import build_control_event
 from replay.kafka.topics import create_topic, delete_topic
 
@@ -73,18 +73,15 @@ def publish_slowly(topic: str, messages: Sequence[bytes]) -> None:
 
 
 def wait_for_output(
-    job: FlinkJob, result_count: int, late_count: int, timeout_seconds: float = 30.0
+    job: FlinkJob, expected_counts: tuple[int, int, int], timeout_seconds: float = 30.0
 ) -> None:
-    """Wait until both output topics hold at least the expected messages."""
+    """Wait until each output topic holds at least its expected messages."""
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
-        results = read_topic_to_end(
-            BOOTSTRAP_SERVERS, job.results_topic, idle_timeout_seconds=1.0
+        sizes = tuple(
+            topic_size(BOOTSTRAP_SERVERS, topic) for topic in job.output_topics
         )
-        late = read_topic_to_end(
-            BOOTSTRAP_SERVERS, job.late_topic, idle_timeout_seconds=1.0
-        )
-        if len(results) >= result_count and len(late) >= late_count:
+        if all(size >= want for size, want in zip(sizes, expected_counts)):
             return
         time.sleep(0.5)
     raise TimeoutError("The Flink job did not produce the expected output in time")
@@ -118,7 +115,7 @@ def test_late_events_are_corrected_or_sent_sideways(
         job.start()
         job.wait_until_reading()
         publish_slowly(input_topic, MESSAGES)
-        wait_for_output(job, len(expected_results), len(expected_late))
+        wait_for_output(job, (len(expected_results), len(expected_late)))
         job.stop()
         results = [
             json.loads(value)
@@ -130,7 +127,7 @@ def test_late_events_are_corrected_or_sent_sideways(
         ]
     finally:
         job.stop()
-        for topic in (input_topic, job.results_topic, job.late_topic):
+        for topic in (input_topic, *job.output_topics):
             delete_topic(BOOTSTRAP_SERVERS, topic)
 
     published = [
@@ -142,5 +139,16 @@ def test_late_events_are_corrected_or_sent_sideways(
     ]
     assert late == expected_late
     # The first window is published when t2 arrives, before the control message.
-    t2_time_ms = DAY_START_MS + 31 * MINUTE_MS
-    assert results[0]["watermark_ms"] == t2_time_ms - WATERMARK_BOUND_MS - 1
+    t2_watermark_ms = DAY_START_MS + 31 * MINUTE_MS - WATERMARK_BOUND_MS - 1
+    assert results[0]["watermark_ms"] == t2_watermark_ms
+    # Every result carries the count of late events the window has accepted so
+    # far, so the last one holds the final count. With allowed lateness t3 finds
+    # the first window published and is counted; without it Flink leaves t3 and
+    # t5 out before they reach a window. t3's correction is published as it
+    # arrives, before the second window closes.
+    assert results[-1]["late_events_absorbed_total"] == 0
+    expected_late_inside = 1 if allowed_lateness_ms else 0
+    assert results[-1]["late_events_published_total"] == expected_late_inside
+    assert [result["caused_by_late_event"] for result in results] == (
+        [0, 1, 0] if allowed_lateness_ms else [0, 0]
+    )

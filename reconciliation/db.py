@@ -21,6 +21,7 @@ TABLES = (
     "verifications",
     "reconciliation_runs",
     "zone_window_counts",
+    "watermark_late_events",
     "late_events",
     "window_emissions",
     "runs",

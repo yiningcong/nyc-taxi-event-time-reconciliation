@@ -1,0 +1,5 @@
+# Build-time constraints, passed to pip as --build-constraint by
+# scripts/setup_flink_env.sh. PyFlink 2.0.x requires setuptools below 82, and
+# the private environments pip builds source packages in would otherwise pick
+# the newest setuptools instead.
+setuptools<82

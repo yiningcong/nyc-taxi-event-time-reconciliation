@@ -47,6 +47,22 @@ CREATE TABLE IF NOT EXISTS late_events (
     PRIMARY KEY (run_id, kafka_offset)
 );
 
+-- Events that arrived behind the watermark. Flink counts most of them without
+-- any sign, so the job reports them itself.
+CREATE TABLE IF NOT EXISTS watermark_late_events (
+    run_id                       text NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
+    kafka_offset                 bigint NOT NULL,
+    event_id                     text NOT NULL,
+    pickup_location_id           integer NOT NULL,
+    event_time_utc               timestamptz NOT NULL,
+    watermark_utc                timestamptz NOT NULL,
+    artificial_delay_ms          integer NOT NULL,
+    scheduled_arrival_offset_ms  bigint NOT NULL,
+    replay_sequence              bigint NOT NULL,
+
+    PRIMARY KEY (run_id, kafka_offset)
+);
+
 -- What is published for readers: one row per zone and window.
 CREATE TABLE IF NOT EXISTS zone_window_counts (
     run_id                text NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
