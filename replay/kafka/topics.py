@@ -56,6 +56,6 @@ def delete_topic(
     try:
         future.result(timeout_seconds)
     except KafkaException as exc:
-        if exc.args[0].code() != KafkaError.UNKNOWN_TOPIC_OR_PARTITION:
+        if exc.args[0].code() != KafkaError.UNKNOWN_TOPIC_OR_PART:
             raise
         LOGGER.info("Topic %s does not exist; nothing to delete", topic)
