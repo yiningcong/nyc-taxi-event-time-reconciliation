@@ -78,6 +78,21 @@ def late(event_id: str, arrival_offset_ms: int) -> bytes:
     ).encode("utf-8")
 
 
+def behind(event_id: str, watermark_ms: int) -> bytes:
+    """A report of an event that arrived behind the given watermark."""
+    return json.dumps(
+        {
+            "pickup_location_id": 7,
+            "event_time_ms": WINDOW_A_MS + 60_000,
+            "event_id": event_id,
+            "artificial_delay_ms": 5_000,
+            "scheduled_arrival_offset_ms": 40_000,
+            "replay_sequence": 6,
+            "watermark_ms": watermark_ms,
+        }
+    ).encode("utf-8")
+
+
 def write_prepared_dataset(path: Path) -> None:
     """Zone 7 has four pickups in window A and zone 8 has two in window B."""
     events = [(7, WINDOW_A_MS + offset) for offset in (10_000, 20_000, 30_000, 40_000)]
@@ -103,6 +118,11 @@ RESULTS = [
     result(8, WINDOW_B_MS, 5, 1_700_000_003_000),
 ]
 LATE = [late("t3", 20_000), late("t5", 30_000)]
+BEHIND = [
+    behind("t2", WINDOW_A_MS + 300_000),
+    behind("t3", WINDOW_A_MS + 900_000),
+    behind("t5", WINDOW_A_MS + 2_400_000),
+]
 
 
 def test_loading_twice_changes_nothing_and_publishes_the_latest_count(
@@ -114,8 +134,8 @@ def test_loading_twice_changes_nothing_and_publishes_the_latest_count(
     run_id = f"test-loader-{uuid.uuid4().hex[:8]}"
     register_test_run(db, run_id)
     try:
-        first = load_flink_outputs(db, run_id, RESULTS, LATE)
-        second = load_flink_outputs(db, run_id, RESULTS, LATE)
+        first = load_flink_outputs(db, run_id, RESULTS, LATE, BEHIND)
+        second = load_flink_outputs(db, run_id, RESULTS, LATE, BEHIND)
         with db.cursor() as cursor:
             cursor.execute(
                 "SELECT count(*) FROM window_emissions WHERE run_id = %s", (run_id,)
@@ -125,13 +145,23 @@ def test_loading_twice_changes_nothing_and_publishes_the_latest_count(
                 "SELECT count(*) FROM late_events WHERE run_id = %s", (run_id,)
             )
             stored_late_events = cursor.fetchone()[0]
+            cursor.execute(
+                "SELECT count(*) FROM watermark_late_events WHERE run_id = %s",
+                (run_id,),
+            )
+            stored_behind_events = cursor.fetchone()[0]
             cursor.execute(PUBLISHED_QUERY, (run_id,))
             published = cursor.fetchall()
     finally:
         delete_run(db, run_id)
 
-    assert first == second == {"emission_count": 3, "late_event_count": 2}
+    assert first == second == {
+        "emission_count": 3,
+        "late_event_count": 2,
+        "watermark_late_event_count": 3,
+    }
     assert (stored_emissions, stored_late_events) == (3, 2)
+    assert stored_behind_events == 3
     assert published == [
         (7, datetime(2024, 1, 23, 5, 15, tzinfo=UTC), 2, 2, 2, "flink"),
         (8, datetime(2024, 1, 23, 5, 30, tzinfo=UTC), 5, 5, 1, "flink"),
