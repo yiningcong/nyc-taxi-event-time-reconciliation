@@ -20,6 +20,8 @@ WORKER_START_SECONDS = 2.0
 # Timing settings of every run; they are recorded with each run's results.
 WATERMARK_INTERVAL_MS = 10
 BUNDLE_TIME_MS = 10
+# Every batch costs a round trip to the Python worker (about 5 ms), so batches
+# of a single event let Flink fall behind the replay in the busy hours.
 BUNDLE_SIZE = 100
 
 
@@ -49,6 +51,11 @@ class FlinkJob:
     @property
     def late_topic(self) -> str:
         return f"{self.input_topic}-late"
+
+    @property
+    def output_topics(self) -> tuple[str, str]:
+        """The topics the job writes to."""
+        return self.results_topic, self.late_topic
 
     def start(self) -> None:
         """Start the job. It keeps running until :meth:`stop` is called."""
