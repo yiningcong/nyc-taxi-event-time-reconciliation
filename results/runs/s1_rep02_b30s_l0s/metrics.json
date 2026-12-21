@@ -1,0 +1,80 @@
+{
+  "additional_publications": 0,
+  "allowed_lateness_ms": 0,
+  "delayed_record_count": 4995,
+  "delayed_record_share_handled_by_flink": 0.9629629629629629,
+  "delayed_records_sent_to_recovery": 185,
+  "emission_count": 6370,
+  "event_limit": null,
+  "events_counted_by_flink": 99706,
+  "events_missing_after": 0,
+  "events_missing_before": 185,
+  "exact_pair_count_stream": 6194,
+  "extra_pair_count": 0,
+  "flink_settings": {
+    "bundle_size": 100,
+    "bundle_time_ms": 10,
+    "watermark_interval_ms": 10
+  },
+  "late_event_count": 185,
+  "late_events_by_watermark": {
+    "absorbed_in_open_window": 3700,
+    "accepted": 3700,
+    "after_allowed_lateness": 185,
+    "count": 3885,
+    "found_window_published": 185
+  },
+  "mae_reconciled": 0.0,
+  "mae_stream": 0.02902871489094618,
+  "mismatched_pair_count_reconciled": 0,
+  "missing_pair_count_stream": 3,
+  "native_correction_rate": 0.9523809523809523,
+  "partial": false,
+  "pipeline_overhead_wall_ms": {
+    "max": 210.0,
+    "median": 100.0,
+    "window_count": 95
+  },
+  "publication_delay_sim_s": {
+    "max": 76.86953999999969,
+    "mean": 38.92808292049407,
+    "median": 38.10954000000493,
+    "min": 32.589539999993576,
+    "p95": 48.60953999999947,
+    "pair_count": 6314,
+    "std": 5.358247291206246
+  },
+  "publication_delay_sim_s_control_event": {
+    "max": 119.64953999999852,
+    "mean": 119.23811142856981,
+    "median": 119.22954000000027,
+    "min": 118.80954000000202,
+    "p95": 119.60454000000027,
+    "pair_count": 56,
+    "std": 0.24417153859263843
+  },
+  "published_pair_count": 6373,
+  "reconciliation": {
+    "affected_pair_count": 179,
+    "cpu_seconds": 13.299887000000126,
+    "recomputed_source_rows": 7962,
+    "spark_recount_seconds": 4.308703208109364,
+    "spark_start_seconds": 2.2112734999973327,
+    "wall_seconds": 8.079980292008258
+  },
+  "reference_pair_count": 6373,
+  "repetition": 2,
+  "replay": {
+    "delivered_event_count": 99891,
+    "elapsed_wall_seconds": 1441.7076336250175,
+    "planned_event_count": 99891,
+    "replay_start_utc": "2026-12-08T12:14:18.278841+00:00",
+    "schedule_sha256": "378592326a7f6fe6598ff1867451b940295fb49a637ef9638973d01e32803941"
+  },
+  "results_caused_by_late_events": 0,
+  "run_id": "s1_rep02_b30s_l0s",
+  "scenario": "S1",
+  "watermark_bound_ms": 30000,
+  "windows_first_published_by_late_event": 0,
+  "zone_windows_revised": 0
+}

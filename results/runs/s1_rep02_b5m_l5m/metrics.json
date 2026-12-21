@@ -1,0 +1,80 @@
+{
+  "additional_publications": 0,
+  "allowed_lateness_ms": 300000,
+  "delayed_record_count": 4995,
+  "delayed_record_share_handled_by_flink": 1.0,
+  "delayed_records_sent_to_recovery": 0,
+  "emission_count": 6373,
+  "event_limit": null,
+  "events_counted_by_flink": 99891,
+  "events_missing_after": 0,
+  "events_missing_before": 0,
+  "exact_pair_count_stream": 6373,
+  "extra_pair_count": 0,
+  "flink_settings": {
+    "bundle_size": 100,
+    "bundle_time_ms": 10,
+    "watermark_interval_ms": 10
+  },
+  "late_event_count": 0,
+  "late_events_by_watermark": {
+    "absorbed_in_open_window": 0,
+    "accepted": 0,
+    "after_allowed_lateness": 0,
+    "count": 0,
+    "found_window_published": 0
+  },
+  "mae_reconciled": 0.0,
+  "mae_stream": 0.0,
+  "mismatched_pair_count_reconciled": 0,
+  "missing_pair_count_stream": 0,
+  "native_correction_rate": null,
+  "partial": false,
+  "pipeline_overhead_wall_ms": {
+    "max": 231.0,
+    "median": 93.0,
+    "window_count": 95
+  },
+  "publication_delay_sim_s": {
+    "max": 374.6911199999995,
+    "mean": 308.1509395345892,
+    "median": 307.01112000000285,
+    "min": 302.21111999999994,
+    "p95": 314.4511199999979,
+    "pair_count": 6317,
+    "std": 6.361669258108913
+  },
+  "publication_delay_sim_s_control_event": {
+    "max": 125.21111999999266,
+    "mean": 124.801834285714,
+    "median": 124.8211200000078,
+    "min": 124.31111999999848,
+    "p95": 125.21111999999266,
+    "pair_count": 56,
+    "std": 0.2631823228586536
+  },
+  "published_pair_count": 6373,
+  "reconciliation": {
+    "affected_pair_count": 0,
+    "cpu_seconds": 12.772659999999973,
+    "recomputed_source_rows": 0,
+    "spark_recount_seconds": 4.521146208047867,
+    "spark_start_seconds": 2.2987231670413166,
+    "wall_seconds": 8.473625874961726
+  },
+  "reference_pair_count": 6373,
+  "repetition": 2,
+  "replay": {
+    "delivered_event_count": 99891,
+    "elapsed_wall_seconds": 1441.712408915977,
+    "planned_event_count": 99891,
+    "replay_start_utc": "2026-12-07T20:29:47.177148+00:00",
+    "schedule_sha256": "378592326a7f6fe6598ff1867451b940295fb49a637ef9638973d01e32803941"
+  },
+  "results_caused_by_late_events": 0,
+  "run_id": "s1_rep02_b5m_l5m",
+  "scenario": "S1",
+  "watermark_bound_ms": 300000,
+  "windows_first_published_by_late_event": 0,
+  "zone_windows_revised": 0
+}

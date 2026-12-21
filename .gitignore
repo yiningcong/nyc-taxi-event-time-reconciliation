@@ -18,10 +18,10 @@ dist/
 .coverage
 htmlcov/
 
-# Secrets
+# Secrets and private submission documents
 .env
 .env.*
-!.env.example
+Self_Assessment_Ethics_Form_*.docx
 
 # Local IDE / OS
 .DS_Store
@@ -49,8 +49,12 @@ flink-checkpoints/
 flink-savepoints/
 spark-warehouse/
 
-# Experimental logs and outputs
-results/runs/
+# Experimental logs, smoke tests, and heavy per-run outputs
+# Git tracks each completed run's metrics.json and results/summary/;
+# full run-level outputs are packaged in the university submission archive.
 results/logs/
+results/runs/*-first*/
+results/runs/*/*
+!results/runs/*/metrics.json
 *.log
 
