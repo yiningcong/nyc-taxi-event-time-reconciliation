@@ -414,6 +414,23 @@ def _ms_after(values: pd.Series, start: datetime) -> pd.Series:
     return _epoch_ms(values) - int(_epoch_ms(pd.Series([start]))[0])
 
 
+def _delivery_file(manifest: dict[str, Any], run_dir: Path | None = None) -> Path:
+    """Return the replay's delivery file, compressed or not.
+
+    The repository keeps only the compressed copy, and the manifest records the
+    path from the machine that ran the replay, so the run directory is also
+    checked when the results have been moved.
+    """
+    original = Path(manifest["metrics_file"])
+    candidates = [original, original.with_name(original.name + ".gz")]
+    if run_dir is not None:
+        candidates.extend([run_dir / original.name, run_dir / f"{original.name}.gz"])
+    for path in candidates:
+        if path.exists():
+            return path
+    return candidates[-1]
+
+
 def _deliveries(
     recorded: pd.DataFrame, origin: datetime, replay_start: datetime, speedup: float
 ) -> pd.DataFrame:
@@ -542,7 +559,7 @@ def collect_metrics(
     speedup = float(replay_manifest["replay_speedup_factor"])
     # The replay's delivery file lists every event it sent with its delay.
     recorded = pd.read_csv(
-        Path(replay_manifest["metrics_file"]), usecols=DELIVERY_COLUMNS
+        _delivery_file(replay_manifest, run_dir), usecols=DELIVERY_COLUMNS
     )
     metrics, delays = compute_metrics(
         counts,

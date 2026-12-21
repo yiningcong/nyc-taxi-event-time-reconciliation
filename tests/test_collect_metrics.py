@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import pytest
 
 from experiments.collect_metrics import (
+    _delivery_file,
     compute_metrics,
     pipeline_overhead_wall_ms,
 )
@@ -359,3 +361,11 @@ def test_pipeline_overhead_is_measured_from_the_earliest_possible_moment() -> No
         "median": 150.0,
         "max": 150.0,
     }
+
+
+def test_delivery_file_falls_back_to_compressed_copy_in_run_dir(tmp_path: Path) -> None:
+    compressed = tmp_path / "s1_rep01_delivery.csv.gz"
+    compressed.write_bytes(b"")
+    manifest = {"metrics_file": "/some/other/machine/s1_rep01_delivery.csv"}
+
+    assert _delivery_file(manifest, tmp_path) == compressed
